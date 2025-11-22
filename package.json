@@ -1,0 +1,10 @@
+{
+  "name": "poam-tool",
+  "version": "1.0.0",
+  "description": "POAM Management Tool",
+  "scripts": {
+    "test": "pytest tests/ -v",
+    "test:ci": "pytest tests/ -v --tb=short",
+    "ci:check": "pytest tests/ -v --tb=short"
+  }
+}

@@ -1,0 +1,7 @@
+# Ignore logs, backups, and large report artifacts
+reports/
+backups/
+webapp/reports/
+webapp/webapp/uploads/
+
+# Standard Python / Node ignores (optional add later)

@@ -1,0 +1,18 @@
+# POA&M Vulnerability Scan Tool - Dependencies
+# Python 3.10+ required
+
+# Core data processing
+pandas>=2.0.0
+openpyxl>=3.1.0
+python-dateutil>=2.8.0
+
+# Optional: Enhanced Excel formatting (automatically installed with openpyxl)
+# xlsxwriter>=3.0.0
+
+# Web Application
+Flask>=3.0.0
+Flask-CORS>=4.0.0
+gunicorn>=21.2.0
+
+# Note: tkinter is included with Python standard library
+# If tkinter is not available, GUI mode will be disabled but CLI mode will still work

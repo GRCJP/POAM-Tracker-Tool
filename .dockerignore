@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+
+# Reports and uploads (will be in volumes)
+reports/
+webapp/uploads/
+
+# Logs
+*.log
+
+# Documentation
+*.md
+!README.md
+
+# Test files
+test_*.py
+*_test.py

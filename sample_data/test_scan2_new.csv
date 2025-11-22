@@ -1,0 +1,4 @@
+QID,Title,Severity,CVE,CVE-Description,Asset Name,Asset IPV4,Operating System,First Detected,Last Detected,Solution
+90006,Windows Server Vulnerability,Critical,CVE-2023-36874,Windows Server vulnerability in SMB,file-server-01,192.168.1.60,Windows Server 2022,2025-11-01,2025-11-05,Apply Windows security update KB5031364
+90007,PostgreSQL Database Issue,High,CVE-2023-39417,PostgreSQL vulnerability in authentication,db-server-03,192.168.1.70,Ubuntu 22.04,2025-11-02,2025-11-05,Update PostgreSQL to version 15.4 or later
+90008,Docker Container Vulnerability,Moderate,CVE-2023-28842,Docker Engine vulnerability in networking,docker-host-01,192.168.1.80,Ubuntu 22.04,2025-11-03,2025-11-05,Update Docker Engine to version 24.0.5 or later

@@ -1,0 +1,423 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'POAM Tool - Internal Team Deployment (Optimized for Large Scans)'
+
+Parameters:
+  KeyPairName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: EC2 Key Pair for SSH access
+
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues:
+      - t3.small    # 2GB RAM - $15/month - Good for most scans
+      - t3.medium   # 4GB RAM - $30/month - Large scans (100k+ vulns)
+      - t3.large    # 8GB RAM - $60/month - Very large scans (200k+ vulns)
+    Description: Instance size (t3.small recommended for 50k-100k vulnerabilities)
+
+  AllowedCIDR:
+    Type: String
+    Default: 10.0.0.0/8
+    Description: CIDR block allowed to access (internal network range)
+
+Resources:
+  # VPC Configuration
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-VPC
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-IGW
+
+  AttachGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPC
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.0.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-Public-Subnet
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-Public-RT
+
+  DefaultPublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: AttachGateway
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  SubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      SubnetId: !Ref PublicSubnet
+
+  # Security Group - Internal Access Only
+  EC2SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for POAM Tool - Internal Access
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref AllowedCIDR
+          Description: SSH from internal network
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: !Ref AllowedCIDR
+          Description: HTTP from internal network
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          CidrIp: !Ref AllowedCIDR
+          Description: Application from internal network
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-SG
+
+  # S3 Bucket for Reports and Backups
+  ReportsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub ${AWS::StackName}-reports-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteOldReports
+            Status: Enabled
+            ExpirationInDays: 90
+          - Id: TransitionToIA
+            Status: Enabled
+            Transitions:
+              - TransitionInDays: 30
+                StorageClass: STANDARD_IA
+      Tags:
+        - Key: Name
+          Value: POAM Reports
+
+  # IAM Role for EC2
+  EC2Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
+      Policies:
+        - PolicyName: S3FullAccess
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:*
+                Resource:
+                  - !GetAtt ReportsBucket.Arn
+                  - !Sub ${ReportsBucket.Arn}/*
+
+  EC2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref EC2Role
+
+  # EC2 Instance - Sized for Large Scans
+  EC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Sub '{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64}}'
+      KeyName: !Ref KeyPairName
+      IamInstanceProfile: !Ref EC2InstanceProfile
+      NetworkInterfaces:
+        - AssociatePublicIpAddress: true
+          DeviceIndex: 0
+          GroupSet:
+            - !Ref EC2SecurityGroup
+          SubnetId: !Ref PublicSubnet
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 50  # Larger volume for processing large files
+            VolumeType: gp3
+            Iops: 3000
+            Throughput: 125
+            DeleteOnTermination: true
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -e
+          
+          # Update system
+          yum update -y
+          
+          # Install dependencies
+          yum install -y python3.11 python3.11-pip git docker htop
+          
+          # Start Docker
+          systemctl start docker
+          systemctl enable docker
+          usermod -a -G docker ec2-user
+          
+          # Install Docker Compose
+          curl -L "https://github.com/docker/compose/releases/latest/download/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
+          chmod +x /usr/local/bin/docker-compose
+          
+          # Create application directory
+          mkdir -p /opt/poam-tool/{reports,uploads,logs}
+          
+          # Set up log rotation
+          cat > /etc/logrotate.d/poam-tool << 'LOGROTATE'
+          /opt/poam-tool/logs/*.log {
+              daily
+              rotate 7
+              compress
+              delaycompress
+              missingok
+              notifempty
+          }
+          LOGROTATE
+          
+          # Create docker-compose.yml
+          cat > /opt/poam-tool/docker-compose.yml << 'COMPOSE'
+          version: '3.8'
+          services:
+            poam-tool:
+              image: poam-tool:latest
+              ports:
+                - "8080:8080"
+              volumes:
+                - /opt/poam-tool/reports:/app/reports
+                - /opt/poam-tool/uploads:/app/webapp/uploads
+                - /opt/poam-tool/logs:/app/logs
+              environment:
+                - FLASK_ENV=production
+                - PYTHONUNBUFFERED=1
+                - S3_BUCKET=${ReportsBucket}
+                - AWS_DEFAULT_REGION=${AWS::Region}
+                - MAX_UPLOAD_SIZE=500
+              restart: unless-stopped
+              mem_limit: 3g
+              cpus: 2
+          COMPOSE
+          
+          # Create systemd service
+          cat > /etc/systemd/system/poam-tool.service << 'SERVICE'
+          [Unit]
+          Description=POAM Tool Web Application
+          After=docker.service
+          Requires=docker.service
+          
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          WorkingDirectory=/opt/poam-tool
+          ExecStart=/usr/local/bin/docker-compose up -d
+          ExecStop=/usr/local/bin/docker-compose down
+          
+          [Install]
+          WantedBy=multi-user.target
+          SERVICE
+          
+          # Create S3 sync script
+          cat > /usr/local/bin/sync-reports-to-s3.sh << 'SYNC'
+          #!/bin/bash
+          aws s3 sync /opt/poam-tool/reports s3://${ReportsBucket}/reports/ --delete
+          aws s3 sync /opt/poam-tool/uploads s3://${ReportsBucket}/uploads/ --delete
+          SYNC
+          chmod +x /usr/local/bin/sync-reports-to-s3.sh
+          
+          # Add to cron (hourly sync)
+          echo "0 * * * * /usr/local/bin/sync-reports-to-s3.sh" | crontab -
+          
+          # Enable service
+          systemctl daemon-reload
+          systemctl enable poam-tool.service
+          
+          # Install CloudWatch agent
+          wget https://s3.amazonaws.com/amazoncloudwatch-agent/amazon_linux/amd64/latest/amazon-cloudwatch-agent.rpm
+          rpm -U ./amazon-cloudwatch-agent.rpm
+          
+          # Create CloudWatch config
+          cat > /opt/aws/amazon-cloudwatch-agent/etc/config.json << 'CWCONFIG'
+          {
+            "metrics": {
+              "namespace": "POAMTool",
+              "metrics_collected": {
+                "mem": {
+                  "measurement": [
+                    {"name": "mem_used_percent", "rename": "MemoryUsed", "unit": "Percent"}
+                  ],
+                  "metrics_collection_interval": 60
+                },
+                "disk": {
+                  "measurement": [
+                    {"name": "used_percent", "rename": "DiskUsed", "unit": "Percent"}
+                  ],
+                  "metrics_collection_interval": 60,
+                  "resources": ["*"]
+                }
+              }
+            },
+            "logs": {
+              "logs_collected": {
+                "files": {
+                  "collect_list": [
+                    {
+                      "file_path": "/opt/poam-tool/logs/*.log",
+                      "log_group_name": "/poam-tool/application",
+                      "log_stream_name": "{instance_id}"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+          CWCONFIG
+          
+          # Start CloudWatch agent
+          /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+            -a fetch-config \
+            -m ec2 \
+            -s \
+            -c file:/opt/aws/amazon-cloudwatch-agent/etc/config.json
+          
+          echo "Setup complete! Deploy Docker image to start application."
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-Instance
+        - Key: Purpose
+          Value: Internal POAM Tool
+
+  # Elastic IP
+  ElasticIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref EC2Instance
+      Tags:
+        - Key: Name
+          Value: !Sub ${AWS::StackName}-EIP
+
+  # CloudWatch Log Group
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /poam-tool/application
+      RetentionInDays: 30
+
+  # CloudWatch Alarms
+  HighCPUAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-HighCPU
+      AlarmDescription: Alert when CPU exceeds 80%
+      MetricName: CPUUtilization
+      Namespace: AWS/EC2
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref EC2Instance
+
+  HighMemoryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub ${AWS::StackName}-HighMemory
+      AlarmDescription: Alert when memory exceeds 85%
+      MetricName: MemoryUsed
+      Namespace: POAMTool
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 85
+      ComparisonOperator: GreaterThanThreshold
+
+Outputs:
+  InstancePublicIP:
+    Description: Public IP address of the EC2 instance
+    Value: !Ref ElasticIP
+    Export:
+      Name: !Sub ${AWS::StackName}-PublicIP
+
+  ApplicationURL:
+    Description: URL to access the application
+    Value: !Sub http://${ElasticIP}:8080
+    Export:
+      Name: !Sub ${AWS::StackName}-URL
+
+  SSHCommand:
+    Description: SSH command to connect to the instance
+    Value: !Sub ssh -i ~/.ssh/${KeyPairName}.pem ec2-user@${ElasticIP}
+
+  S3BucketName:
+    Description: S3 bucket for reports
+    Value: !Ref ReportsBucket
+    Export:
+      Name: !Sub ${AWS::StackName}-Bucket
+
+  InstanceType:
+    Description: EC2 instance type deployed
+    Value: !Ref InstanceType
+
+  EstimatedMonthlyCost:
+    Description: Estimated monthly cost
+    Value: !Sub |
+      t3.small: ~$15/month
+      t3.medium: ~$30/month
+      t3.large: ~$60/month
+      + S3 storage: ~$1-5/month
+      + Data transfer: Usually free (internal)
+
+  Specifications:
+    Description: Instance specifications
+    Value: !Sub |
+      Instance: ${InstanceType}
+      Storage: 50GB SSD
+      Max Upload: 500MB
+      Recommended for: 50k-200k vulnerabilities
+      Processing time: 30-60 seconds
