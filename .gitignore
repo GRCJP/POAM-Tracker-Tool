@@ -3,5 +3,63 @@ reports/
 backups/
 webapp/reports/
 webapp/webapp/uploads/
+webapp/uploads/
 
-# Standard Python / Node ignores (optional add later)
+# Ignore sensitive data and configurations
+*.xlsx
+*.csv
+config.py
+secrets.py
+.env
+*.key
+*.pem
+
+# Ignore development artifacts
+.DS_Store
+*.log
+__pycache__/
+.pytest_cache/
+.venv/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Ignore temporary and working files
+*.tmp
+*.temp
+*.bak
+*~
+90MB
+
+# Ignore internal documentation (keep public facing)
+BACKUP_COMPLETE.txt
+BRANDING_UPDATE.md
+CHANGES_APPLIED.md
+CURRENT_STATE.md
+LOGO_TRANSPARENCY_FIX.md
+OUTSTANDING_ISSUES.md
+PRESENTATION.md
+QUICK_START_TESTING.md
+SESSION_BACKUP_README.md
+SESSION_SUMMARY.md
+TESTING_PROTOCOL.md
+URGENT_FIXES_SUMMARY.md
+WINDSURF_CONTEXT.md
+
+# Ignore analysis scripts (keep core architecture)
+analyze_*.py
+cleanup_*.py
+migrate_*.py
+organize_*.py
+reprocess_*.py
+reset_*.py
+start_*.sh
+smoke_test.py
+convert_to_pdf.py
+create_shortcut.ps1
+
+# Ignore launcher scripts (keep main.py)
+Launch POA&M Tool.*
+launch_*.sh
+launcher.py
