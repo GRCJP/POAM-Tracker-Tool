@@ -1,4 +1,0 @@
-QID,Title,Severity,CVE,CVE-Description,Asset Name,Asset IPV4,Operating System,First Detected,Last Detected,Solution
-90001,Apache HTTP Server Vulnerability,Critical,CVE-2023-25690,Apache HTTP Server mod_proxy vulnerability,web-server-03,192.168.1.90,Red Hat Enterprise Linux 8,2025-11-01,2025-11-05,Update Apache HTTP Server to version 2.4.58 or later
-90002,Linux Kernel Privilege Escalation,High,CVE-2023-32233,Linux kernel vulnerability in Netfilter,db-server-04,192.168.1.100,Ubuntu 22.04,2025-11-01,2025-11-05,Apply kernel security update to version 5.15.0-91 or later
-90009,Redis Cache Vulnerability,High,CVE-2023-28856,Redis vulnerability in command processing,cache-server-01,192.168.1.110,Ubuntu 22.04,2025-11-04,2025-11-05,Update Redis to version 7.0.12 or later
